@@ -3,6 +3,7 @@
 // the booking is already saved in the CMS before any e-mail is tried.
 import { contacts, triggeredEmails } from 'wix-crm-backend';
 import { formatDateRange, formatLongDate, formatMoney, toWebUrl } from 'backend/format';
+import { balancePath, ensureBalanceKey } from 'backend/balance';
 import { METHOD_IN_SENTENCE, METHOD_LABELS, instructionsWithDocument } from 'backend/paymentMethods';
 
 // The ID given to each triggered email in Wix must match this table (email-templates/README.md).
@@ -242,7 +243,7 @@ export async function sendHoldExpiredEmail(details) {
 }
 
 /** Variables of "lilika_balance_reminder": the balance is due soon. */
-export function balanceReminderVariables({ booking, trip, lead }) {
+export function balanceReminderVariables({ booking, trip, lead, balanceUrl }) {
   const how = METHOD_IN_SENTENCE[booking.paymentMethod];
   return {
     firstName: lead.firstName,
@@ -251,15 +252,25 @@ export function balanceReminderVariables({ booking, trip, lead }) {
     tripDatesInline: datesInSentence(trip),
     balanceAmount: formatMoney(booking.balanceDue),
     balanceDate: booking.balanceDueDate ? formatLongDate(booking.balanceDueDate) : 'la date convenue',
-    // The online balance payment page comes with Systempay: until then the button leads to the site.
-    paymentUrl: SITE_URL,
+    // The customer's own balance page (/solde, opened with the secret key of the booking).
+    paymentUrl: balanceUrl || SITE_URL,
     paymentLine: how ? `Vous pouvez aussi régler ${how} en indiquant la référence ${booking.reference}.` : ''
   };
 }
 
+// The link of the balance page. If the secret cannot be created, the e-mail still goes out and points to the site.
+async function balanceUrlFor(booking) {
+  try {
+    return `${SITE_URL}${balancePath(booking.reference, await ensureBalanceKey(booking))}`;
+  } catch (error) {
+    console.error('[emails] the balance link could not be created, the e-mail points to the site', (error && error.message) || error);
+    return '';
+  }
+}
+
 export async function sendBalanceReminderEmail(details) {
   try {
-    return await sendEmail('balanceReminder', toRecipient(details.lead), balanceReminderVariables(details));
+    return await sendEmail('balanceReminder', toRecipient(details.lead), balanceReminderVariables({ ...details, balanceUrl: await balanceUrlFor(details.booking) }));
   } catch (error) {
     console.error('[emails] balance reminder e-mail failed', (error && error.message) || error);
     return false;

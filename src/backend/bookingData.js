@@ -53,7 +53,17 @@ export async function getLead(booking) {
   };
 }
 
-/** Writes only the given fields onto a booking row. */
+/**
+ * Writes only the given fields onto a booking row. A save replaces the whole row, so a copy read before a balance
+ * link was made would erase the secret key of a link already sent: the saved key is kept.
+ */
 export async function updateBooking(booking, changes) {
-  return wixData.update(BOOKINGS, { ...booking, ...changes }, { suppressAuth: true });
+  let row = { ...booking, ...changes };
+  if (!row.balanceKey && booking._id) {
+    const saved = await getRow(BOOKINGS, booking._id);
+    if (saved && saved.balanceKey) {
+      row = { ...row, balanceKey: saved.balanceKey };
+    }
+  }
+  return wixData.update(BOOKINGS, row, { suppressAuth: true });
 }
