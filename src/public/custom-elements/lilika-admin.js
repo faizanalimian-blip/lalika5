@@ -327,6 +327,14 @@ const EN = {
   'Motif (facultatif)': 'Reason (optional)',
   'demande du client, doublon': 'customer request, duplicate',
   'Annuler cette réservation': 'Cancel this booking',
+  'Lien de solde': 'Balance link',
+  "Cette réservation est annulée : il n'y a plus de solde à régler.": 'This booking is cancelled: there is no balance left to pay.',
+  'Lien de solde indisponible. Merci de réessayer.': 'Balance link unavailable. Please try again.',
+  "Le lien personnel du client pour voir et régler ce qu'il reste à payer. Le rappel de solde envoie le même lien.": "The customer's personal link to see and pay what is left. The balance reminder sends the same link.",
+  'Copier le lien de solde': 'Copy balance link',
+  'Lien copié.': 'Link copied.',
+  'Copiez ce lien (Ctrl+C) :': 'Copy this link (Ctrl+C):',
+  'Ouvrir la page': 'Open the page',
   'Enregistrer {amount} reçus par {method} pour {reference} ? Le client reçoit un e-mail de confirmation et cette action ne peut pas être annulée.': 'Record {amount} received by {method} for {reference}? The customer receives a confirmation e-mail and this cannot be undone.',
   'Oui, enregistrer le règlement': 'Yes, record the payment',
   'Modifier': 'Change',
@@ -1172,6 +1180,7 @@ class LilikaAdmin extends HTMLElement {
     this._detail = null;
     this._confirm = null;
     this._draft = {};
+    this._balanceLink = null;
     this._say('', '');
     this._content.innerHTML = this._loadingHtml();
     try {
@@ -1256,6 +1265,7 @@ class LilikaAdmin extends HTMLElement {
         this._detailId = null;
         this._detail = null;
         this._confirm = null;
+        this._balanceLink = null;
         this._say('', '');
         this._renderContent();
         this._loadBookings({ quiet: true });
@@ -1265,6 +1275,9 @@ class LilikaAdmin extends HTMLElement {
         break;
       case 'pay-do':
         this._doPayment();
+        break;
+      case 'balance-link':
+        this._getBalanceLink();
         break;
       case 'cancel-ask':
         this._askCancel();
@@ -1486,6 +1499,52 @@ class LilikaAdmin extends HTMLElement {
       await this._rpc('cancelBooking', { bookingId: booking._id, reason });
       this._say('ok', this._t('Réservation annulée. Les places sont libérées.'));
     });
+  }
+
+  // The customer's balance page link: made on the server the first time, copied, and shown so it can also be
+  // copied by hand. The link is a secret: it is never written to a log.
+  async _getBalanceLink() {
+    if (this._busy || !this._detail) {
+      return;
+    }
+    this._busy = true;
+    const button = this._root.querySelector('[data-action="balance-link"]');
+    if (button) {
+      button.disabled = true;
+    }
+    try {
+      const answer = await this._rpc('getBalanceLink', { id: this._detail.booking._id });
+      const url = safeHref(answer && answer.url);
+      if (!url) {
+        throw Object.assign(new Error('no link'), { unavailable: true });
+      }
+      let copied = false;
+      try {
+        await navigator.clipboard.writeText(url);
+        copied = true;
+      } catch (error) {
+        debug('clipboard refused, the link is shown to copy by hand');
+      }
+      this._balanceLink = { url, copied };
+      debug('balance link ready, copied:', copied);
+      this._say('', '');
+    } catch (error) {
+      this._balanceLink = null;
+      this._say('error', error && error.unavailable ? this._t('Lien de solde indisponible. Merci de réessayer.') : this._errorText(error));
+    } finally {
+      this._busy = false;
+    }
+    this._renderActions();
+    const field = this._root.getElementById('balance-link');
+    if (field && this._balanceLink && !this._balanceLink.copied) {
+      field.focus();
+      field.select();
+    } else {
+      const again = this._root.querySelector('[data-action="balance-link"]');
+      if (again) {
+        again.focus();
+      }
+    }
   }
 
   // Runs a change, then shows the booking again as the server now has it.
@@ -2330,7 +2389,17 @@ class LilikaAdmin extends HTMLElement {
       html += `<h4>${t('Réservation annulée')}</h4><p class="sub">${t('Aucun règlement ne peut plus être enregistré.')}</p>`;
     }
     if (booking.status !== 'cancelled') {
+      const link = this._balanceLink;
       html += `<hr style="border:0;border-top:1px solid var(--line);margin:20px 0">
+        <h4>${t('Lien de solde')}</h4>
+        <p class="sub" style="margin-bottom:12px">${t("Le lien personnel du client pour voir et régler ce qu'il reste à payer. Le rappel de solde envoie le même lien.")}</p>
+        <button type="button" class="btn secondary" data-action="balance-link">${t('Copier le lien de solde')}</button>
+        ${
+          link
+            ? `<div class="link-box" role="status"><label class="field" style="margin-top:12px"><span>${t(link.copied ? 'Lien copié.' : 'Copiez ce lien (Ctrl+C) :')}</span><input id="balance-link" readonly value="${esc(link.url)}"></label><a class="btn ghost" href="${esc(link.url)}" target="_blank" rel="noopener">${t('Ouvrir la page')}</a></div>`
+            : ''
+        }
+        <hr style="border:0;border-top:1px solid var(--line);margin:20px 0">
         <h4>${t('Annuler la réservation')}</h4>
         <form data-submit="cancel-ask" novalidate><label class="field"><span>${t('Motif (facultatif)')}</span><input id="cancel-reason" autocomplete="off" maxlength="200" value="${esc(draft.reason || '')}" placeholder="${t('demande du client, doublon')}"></label>
         <button type="submit" class="btn danger">${t('Annuler cette réservation')}</button></form>`;

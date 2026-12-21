@@ -3,6 +3,7 @@ import {
   adminDeleteInsurance,
   adminDeleteTrip,
   adminExportCsv,
+  adminGetBalanceLink,
   adminGetBooking,
   adminGetSettings,
   adminGetTrip,
@@ -70,6 +71,7 @@ const safe = (read, fallback = 'unknown') => {
 const ACTIONS = {
   listBookings: (filters) => adminListBookings(filters),
   getBooking: ({ id }) => adminGetBooking(id),
+  getBalanceLink: ({ id }) => adminGetBalanceLink(id),
   recordPayment: (payload) => adminRecordPayment(payload),
   cancelBooking: (payload) => adminCancelBooking(payload),
   listTrips: () => adminListTrips(),

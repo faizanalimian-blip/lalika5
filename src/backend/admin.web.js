@@ -3,7 +3,7 @@
 //
 // TEST MODE: every method below says Permissions.Anyone, so the dashboard can be tried on the test site
 // while the site cannot be published yet (the test site works on sandbox data).
-// BEFORE PUBLISHING THE SITE: replace Permissions.Anyone by Permissions.Admin in this file (15 places).
+// BEFORE PUBLISHING THE SITE: replace Permissions.Anyone by Permissions.Admin in this file (16 places).
 // Left open on a published site, anybody could read the bookings and record payments.
 // Wix needs the permission written out in each webMethod(...) call: a variable or an imported constant
 // is not recognised and the method then does not exist for the page ("is not a function").
@@ -12,6 +12,8 @@ import wixData from 'wix-data';
 import { toCsv } from 'backend/csv';
 import { formatDateRange, formatLongDate, formatMoney, isFromToday, toDate, toDateOnly } from 'backend/format';
 import { INSTRUCTION_KEYS, METHOD_LABELS, OFFLINE_METHODS } from 'backend/paymentMethods';
+import { balancePath, ensureBalanceKey } from 'backend/balance';
+import { SITE_URL } from 'backend/emails';
 import { cancelBookingByAdmin, recordPayment } from 'backend/payments';
 import { ACTIVE_STATUSES, getPlacesLeft, withLivePlaces } from 'backend/places';
 import { getSettings, saveSettings } from 'backend/settings';
@@ -222,6 +224,21 @@ export const adminCancelBooking = webMethod(Permissions.Anyone, traced('adminCan
   // People waiting for this trip may now be told.
   await notifyWaitlists().catch((error) => console.error('[admin] waitlist notice failed', (error && error.message) || error));
   return result;
+}));
+
+/**
+ * The personal balance page link of a booking (the secret key is made the first time, then it stays the same).
+ * The link is the customer's access: it goes back only to this call and is never written to a log.
+ */
+export const adminGetBalanceLink = webMethod(Permissions.Anyone, traced('adminGetBalanceLink', async (bookingId) => {
+  const booking = await getRow(BOOKINGS, bookingId);
+  if (!booking) {
+    throw new Error('Réservation introuvable.');
+  }
+  if (booking.status === 'cancelled') {
+    throw new Error("Cette réservation est annulée : il n'y a plus de solde à régler.");
+  }
+  return { url: `${SITE_URL}${balancePath(booking.reference, await ensureBalanceKey(booking))}` };
 }));
 
 // ---------------------------------------------------------------------------------------------
