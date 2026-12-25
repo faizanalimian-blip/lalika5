@@ -2,6 +2,7 @@ import { Permissions, webMethod } from 'wix-web-module';
 import wixData from 'wix-data';
 import { mediaManager } from 'wix-media-backend';
 import { formatDateRange, formatLongDate, formatMoney, isFromToday, toDate, toDateOnly, toStaticImageUrl, toWebUrl } from 'backend/format';
+import { couponTakenBefore } from 'backend/coupons';
 import { calculateQuote, loadBookingContext } from 'backend/pricing';
 import {
   countParticipants,
@@ -224,7 +225,7 @@ async function cancelBooking(booking, reason) {
  */
 export const createBooking = webMethod(Permissions.Anyone, async (payload = {}) => {
   const people = (Array.isArray(payload.participants) ? payload.participants.slice(0, 50) : []).map(cleanPerson);
-  const context = await loadBookingContext(payload);
+  const context = await loadBookingContext(payload, { email: people.length ? people[0].email : '' });
   const { trip, option, insurance, settings } = context;
   const methods = allowedMethods(settings);
 
@@ -242,7 +243,10 @@ export const createBooking = webMethod(Permissions.Anyone, async (payload = {}) 
     methods
   });
 
-  // The customer agreed to the price on the screen: if it moved since (a discount that just ended), show it first.
+  // The customer agreed to the price on the screen: if it moved since (a code that just changed), show it first.
+  if (quote.couponError) {
+    throw new Error(quote.couponError);
+  }
   if (typeof payload.expectedTotal === 'number' && Math.abs(payload.expectedTotal - quote.total) >= 0.01) {
     throw new Error(PRICE_CHANGED);
   }
@@ -283,6 +287,9 @@ export const createBooking = webMethod(Permissions.Anyone, async (payload = {}) 
   if (insurance) {
     bookingData.insurance = insurance._id;
   }
+  if (quote.couponCode) {
+    bookingData.discountCode = quote.couponCode;
+  }
   const booking = await wixData.insert(BOOKINGS, bookingData, { suppressAuth: true });
 
   // Does it still fit, counting the manual places and the older bookings first?
@@ -291,6 +298,13 @@ export const createBooking = webMethod(Permissions.Anyone, async (payload = {}) 
   if (getManualPlaces(trip) + countParticipants(upToThis) > (Number(trip.totalPlaces) || 0)) {
     await cancelBooking(booking, 'no_places');
     throw new Error('Il ne reste plus assez de places pour ce séjour.');
+  }
+
+  // Was the code used up by someone else at the same moment?
+  const couponProblem = quote.couponCode ? await couponTakenBefore(context.coupon, booking).catch(() => '') : '';
+  if (couponProblem) {
+    await cancelBooking(booking, 'coupon_used');
+    throw new Error(couponProblem);
   }
 
   try {

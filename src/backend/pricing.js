@@ -1,5 +1,5 @@
 import wixData from 'wix-data';
-import { findDiscount, loadDiscountRules } from 'backend/discounts';
+import { couponAmount, loadCoupon } from 'backend/coupons';
 import { addDays, dayNumber, formatLongDate, formatMoney, isFromToday } from 'backend/format';
 import { getPlacesLeft, withLivePlaces } from 'backend/places';
 import { getSettings } from 'backend/settings';
@@ -45,13 +45,13 @@ export async function loadActiveInsurances() {
 }
 
 /** Loads the trip, option, insurance and settings for a booking and checks they can be booked. */
-export async function loadBookingContext({ tripId, optionId, insuranceId }) {
-  const [trip, option, insurance, settings, discountRules] = await Promise.all([
+export async function loadBookingContext({ tripId, optionId, insuranceId, couponCode }, { email = '' } = {}) {
+  const [trip, option, insurance, settings, checked] = await Promise.all([
     findItem(TRIPS, tripId),
     findItem(TRIP_OPTIONS, optionId),
     findItem(INSURANCES, insuranceId),
     getSettings(),
-    loadDiscountRules()
+    loadCoupon(couponCode, { email })
   ]);
 
   if (!trip || !trip.published || !isFromToday(trip.startDate)) {
@@ -65,13 +65,21 @@ export async function loadBookingContext({ tripId, optionId, insuranceId }) {
   }
 
   const [liveTrip] = await withLivePlaces([trip]);
-  return { trip, option, insurance: insurance || null, settings, discountRules, placesLeft: getPlacesLeft(liveTrip) };
+  return {
+    trip,
+    option,
+    insurance: insurance || null,
+    settings,
+    coupon: checked.coupon || null,
+    couponError: checked.error || '',
+    placesLeft: getPlacesLeft(liveTrip)
+  };
 }
 
 /**
  * Price of a booking.
  *  - trip total = option price x participants
- *  - discount = the best automatic discount of the Wix dashboard (backend/discounts.js), on the trip only
+ *  - discount = the Wix coupon the customer typed (backend/coupons.js), on the trip only
  *  - insurance = percent of the trip total before the discount, or a fixed amount per person, always paid in full now
  *  - deposit = the option's deposit amount per person if set, otherwise depositPercent of the
  *    discounted trip
@@ -82,7 +90,8 @@ export function calculateQuote({
   insurance,
   trip,
   settings,
-  discountRules = [],
+  coupon = null,
+  couponError = '',
   placesLeft,
   participants,
   paymentMode,
@@ -111,7 +120,7 @@ export function calculateQuote({
 
   const tripTotal = round2(unitPrice * participants);
 
-  const discount = findDiscount(discountRules, { tripTotal, participants, now: today.getTime() });
+  const discount = couponAmount(coupon, tripTotal);
   const tripNet = round2(tripTotal - discount.amount);
 
   const insuranceAmount = insuranceCost(insurance, tripTotal, participants);
@@ -136,7 +145,8 @@ export function calculateQuote({
     unitPrice,
     tripTotal,
     discountAmount: discount.amount,
-    discountName: discount.name,
+    couponCode: discount.amount > 0 ? coupon.code : '',
+    couponError: couponError || discount.error || '',
     tripNet,
     insuranceAmount,
     total,

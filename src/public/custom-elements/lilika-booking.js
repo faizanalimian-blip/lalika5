@@ -218,6 +218,12 @@ a.btn { text-decoration: none; }
 .sum-row.muted { color: var(--muted); }
 .sum-row.discount { color: #3F6B3C; font-weight: 600; }
 .sum-row.discount .amt { white-space: nowrap; }
+.coupon { margin: 0 0 22px; }
+.coupon-row { display: flex; gap: 10px; align-items: stretch; }
+.coupon-row input { flex: 1; min-width: 0; text-transform: uppercase; }
+.coupon-row input::placeholder { text-transform: none; }
+.coupon-ok { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; background: #E5EDE5; border-radius: 8px; padding: 10px 14px; color: #2F4F2C; }
+.coupon-error { color: var(--danger); font-size: 14px; margin-top: 6px; }
 .amt { transition: opacity 0.15s; }
 .loading .amt { opacity: 0.4; }
 .perks { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 6px; font-size: 13px; color: var(--muted); }
@@ -308,6 +314,8 @@ class LilikaBooking extends HTMLElement {
     this._accepted = false;
     this._busy = false;
     this._result = null;
+    this._couponText = '';
+    this._couponError = '';
   }
 
   connectedCallback() {
@@ -606,6 +614,8 @@ class LilikaBooking extends HTMLElement {
       paymentMode: 'deposit',
       method: config.methods.length ? config.methods[0].value : ''
     };
+    this._couponText = '';
+    this._couponError = '';
     this._view = 'booking';
     this._goTo(2, true);
     this._requestQuote();
@@ -695,7 +705,7 @@ class LilikaBooking extends HTMLElement {
       const d = quote.display;
       rows = `<div class="sum-rows${this._quoteLoading ? ' loading' : ''}">
         <div class="sum-row"><span>${esc(option.label)} × ${choice.participants}</span><span class="amt">${esc(d.tripTotal)}</span></div>
-        ${quote.discountAmount > 0 ? `<div class="sum-row discount"><span>${esc(quote.discountName || 'Remise')}</span><span class="amt">${esc(d.discountAmount)}</span></div>` : ''}
+        ${quote.discountAmount > 0 ? `<div class="sum-row discount"><span>Remise ${esc(quote.couponCode)}</span><span class="amt">${esc(d.discountAmount)}</span></div>` : ''}
         ${insurance ? `<div class="sum-row"><span>${esc(insurance.name)}</span><span class="amt">${esc(d.insuranceAmount)}</span></div>` : ''}
         <div class="sum-row total"><span>Total</span><span class="amt">${esc(d.total)}</span></div>
         <div class="sum-row due"><span>À régler maintenant</span><span class="amt">${esc(d.dueNow)}</span></div>
@@ -862,10 +872,16 @@ class LilikaBooking extends HTMLElement {
       optionId: choice.optionId,
       participants: choice.participants,
       insuranceId: choice.insuranceId || null,
-      paymentMode: choice.paymentMode
+      paymentMode: choice.paymentMode,
+      couponCode: choice.couponCode || ''
     }).then(
       (quote) => {
         if (seq !== this._quoteSeq) return;
+        if (choice.couponCode) {
+          // A refused code is taken off: the price shown is the price that will be booked.
+          this._couponError = quote.couponError || '';
+          choice.couponCode = quote.couponCode || '';
+        }
         this._quote = quote;
         this._quoteLoading = false;
         this._applyQuote();
@@ -902,6 +918,7 @@ class LilikaBooking extends HTMLElement {
       if (amount) {
         amount.textContent = quote.display.dueNow;
       }
+      this._renderCoupon();
       this._renderInstructions();
     }
     if (this._quote && !this._quoteLoading) {
@@ -1028,7 +1045,7 @@ class LilikaBooking extends HTMLElement {
     const amountLabel = deposit ? (this._isInsured() ? 'Acompte et assurance à régler' : 'Acompte à régler') : 'Montant à régler';
 
     let html = `<h2 tabindex="-1" data-focus>Paiement</h2><p class="sub">Choisissez comment vous souhaitez régler.</p>
-      <div class="pay-amount"><span>${amountLabel}</span><strong id="payAmount">${esc(quote.display.dueNow)}</strong></div>`;
+      <div class="pay-amount"><span>${amountLabel}</span><strong id="payAmount">${esc(quote.display.dueNow)}</strong></div><div class="coupon" id="coupon"></div>`;
     if (!methods.length) {
       html += `<p class="notice error">Aucun moyen de paiement n'est disponible pour le moment. Merci de nous contacter.</p>`;
     } else {
@@ -1040,7 +1057,27 @@ class LilikaBooking extends HTMLElement {
       <div class="nav"><button type="button" class="btn ghost" data-action="to-registration">← Retour</button>
         <button type="button" class="btn" data-action="submit" id="submitButton"${methods.length ? '' : ' disabled'}>Réserver ma place</button></div>`;
     this._main.innerHTML = html;
+    this._renderCoupon();
     this._renderInstructions();
+  }
+
+  // The discount code: a field, or the accepted code with a button to take it off.
+  _renderCoupon() {
+    const box = this._root.getElementById('coupon');
+    if (!box || !this._quote) {
+      return;
+    }
+    const quote = this._quote;
+    const checking = this._quoteLoading && Boolean(this._choice.couponCode);
+    if (!checking && quote.couponCode) {
+      box.innerHTML = `<div class="coupon-ok" role="status"><span>Code <strong>${esc(quote.couponCode)}</strong> appliqué : ${esc(quote.display.discountAmount)}</span>
+        <button type="button" class="btn ghost small" data-action="coupon-remove">Retirer</button></div>`;
+      return;
+    }
+    box.innerHTML = `<form class="field" data-submit="coupon-apply" novalidate><label for="couponInput">Code de réduction (facultatif)</label>
+      <div class="coupon-row"><input id="couponInput" type="text" maxlength="40" autocomplete="off" autocapitalize="characters" spellcheck="false" value="${esc(this._couponText)}"${this._couponError ? ' aria-invalid="true" aria-describedby="couponError"' : ''}>
+        <button type="submit" class="btn secondary small" id="couponButton"${checking ? ' disabled' : ''}>${checking ? 'Vérification...' : 'Appliquer'}</button></div>
+      <p class="coupon-error" id="couponError" role="alert"${this._couponError ? '' : ' hidden'}>${esc(this._couponError)}</p></form>`;
   }
 
   _renderInstructions() {
@@ -1063,6 +1100,12 @@ class LilikaBooking extends HTMLElement {
     if (this._busy || !this._quote || this._quoteLoading) {
       return;
     }
+    if (this._couponText.trim() && !this._quote.couponCode && !this._couponError) {
+      // A code was typed but not applied: apply it, so nobody pays the full price by mistake.
+      this._applyCoupon();
+      this._showStepError('Nous vérifions votre code. Regardez le montant, puis validez à nouveau.');
+      return;
+    }
     const { trip } = this._config;
     const choice = this._choice;
     const button = this._root.getElementById('submitButton');
@@ -1081,6 +1124,7 @@ class LilikaBooking extends HTMLElement {
           paymentMode: this._quote.paymentMode,
           paymentMethod: choice.method,
           acceptedTerms: this._accepted,
+          couponCode: choice.couponCode || '',
           expectedTotal: this._quote.total
         },
         BOOKING_TIMEOUT_MS
@@ -1213,6 +1257,15 @@ class LilikaBooking extends HTMLElement {
       if (this._validatePeople() && this._quote && !this._quoteLoading) this._goTo(4);
     } else if (action === 'submit') {
       this._submit();
+    } else if (action === 'coupon-apply') {
+      this._applyCoupon();
+    } else if (action === 'coupon-remove') {
+      if (this._busy) return;
+      this._choice.couponCode = '';
+      this._couponText = '';
+      this._couponError = '';
+      this._showStepError('');
+      this._requestQuote();
     } else if (action === 'join-waitlist') {
       this._joinWaitlist();
     }
@@ -1246,7 +1299,26 @@ class LilikaBooking extends HTMLElement {
     }
   }
 
+  _applyCoupon() {
+    if (this._busy || this._quoteLoading) {
+      return;
+    }
+    const code = this._couponText.trim();
+    this._showStepError('');
+    this._couponError = code ? '' : 'Merci de saisir votre code.';
+    if (!code) {
+      this._renderCoupon();
+      return;
+    }
+    this._choice.couponCode = code;
+    this._requestQuote();
+  }
+
   _onInput(target) {
+    if (target.id === 'couponInput') {
+      this._couponText = target.value;
+      return;
+    }
     const index = target.dataset.p;
     if (index === undefined) {
       return;
