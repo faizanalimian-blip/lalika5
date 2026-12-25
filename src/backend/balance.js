@@ -8,9 +8,12 @@ import { BOOKINGS, TRIPS, getLead, getRow, updateBooking } from 'backend/booking
 import { formatDateRange, formatLongDate, formatMoney, toWebUrl } from 'backend/format';
 import { METHOD_LABELS, documentFor, instructionsFor } from 'backend/paymentMethods';
 import { getSettings } from 'backend/settings';
+import { isCardReady } from 'backend/systempayConfig';
 import { debugLog } from 'backend/debugLog';
 
 export const BALANCE_PATH = '/solde';
+// The page where a customer pays by card (a page "Payer par carte" with the element lilika-pay).
+export const PAY_PATH = '/payer';
 
 // 32 characters of 6 bits each = 192 bits. 256 is a multiple of 64, so `byte & 63` is not biased.
 const KEY_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
@@ -47,6 +50,8 @@ export function sameText(first, second) {
 
 /** "/solde?ref=...&key=..." (the e-mail puts the site address in front). */
 export const balancePath = (reference, key) => `${BALANCE_PATH}?ref=${encodeURIComponent(reference)}&key=${encodeURIComponent(key)}`;
+/** The same link for the card payment page. */
+export const payPath = (reference, key) => `${PAY_PATH}?ref=${encodeURIComponent(reference)}&key=${encodeURIComponent(key)}`;
 
 /** The secret of a booking; created and saved the first time it is needed, then always the same. */
 export async function ensureBalanceKey(booking) {
@@ -69,7 +74,7 @@ export async function ensureBalanceKey(booking) {
 
 const idOf = (value) => (value && typeof value === 'object' ? value._id : value);
 
-function stateOf(booking) {
+export function stateOf(booking) {
   if (booking.status === 'cancelled' || booking.status === 'expired') {
     return 'closed';
   }
@@ -82,11 +87,19 @@ function stateOf(booking) {
   return 'deposit';
 }
 
-/**
- * What the balance page shows. state: "balance" (deposit paid, the rest is due), "deposit" (the first payment is
- * still awaited), "paid" (everything is paid) or "closed" (cancelled or expired).
- */
-export async function loadBalanceView(request = {}) {
+/** What a customer is asked to pay now: the deposit still missing, or the balance. 0 when nothing is due. */
+export function amountDue(booking, state = stateOf(booking)) {
+  if (state === 'balance') {
+    return Math.max(0, Math.round((Number(booking.balanceDue) || 0) * 100) / 100);
+  }
+  if (state === 'deposit') {
+    return Math.max(0, Math.round(((Number(booking.dueNow) || 0) - (Number(booking.amountPaid) || 0)) * 100) / 100);
+  }
+  return 0;
+}
+
+/** The booking a link points to, or the same INVALID_LINK error whether the reference exists or not. */
+export async function findBookingByLink(request = {}) {
   const reference = String(request.reference || '').trim();
   const key = String(request.key || '').trim();
   if (!reference || reference.length > 40 || !KEY_PATTERN.test(key)) {
@@ -100,6 +113,16 @@ export async function loadBalanceView(request = {}) {
     debugLog('balance', 'link refused: no booking matches', { matches: items.length });
     throw new Error(INVALID_LINK);
   }
+  return booking;
+}
+
+/**
+ * What the balance page shows. state: "balance" (deposit paid, the rest is due), "deposit" (the first payment is
+ * still awaited), "paid" (everything is paid) or "closed" (cancelled or expired).
+ */
+export async function loadBalanceView(request = {}) {
+  const booking = await findBookingByLink(request);
+  const key = String(request.key || '').trim();
 
   const state = stateOf(booking);
   const [trip, lead, settings] = await Promise.all([getRow(TRIPS, idOf(booking.trip)), getLead(booking), getSettings()]);
@@ -115,14 +138,21 @@ export async function loadBalanceView(request = {}) {
     participantsCount: Number(booking.participantsCount) || 0,
     totalText: formatMoney(Number(booking.total) || 0),
     paidText: formatMoney(Number(booking.amountPaid) || 0),
-    toPayText: formatMoney(state === 'balance' ? Number(booking.balanceDue) || 0 : Number(booking.dueNow) || 0),
+    toPayText: formatMoney(amountDue(booking, state)),
     // The date the balance is due, or the date the place is held until while the first payment is awaited.
     dueText: state === 'balance' && booking.balanceDueDate ? formatLongDate(booking.balanceDueDate) : state === 'deposit' && booking.holdUntil ? formatLongDate(booking.holdUntil) : '',
     methodLabel: METHOD_LABELS[method] || '',
     instructions: owes ? instructionsFor(settings, METHOD_LABELS[method] ? method : 'transfer') : '',
     document: owes ? documentFor(settings, method) : null,
-    infoUrl: trip ? toWebUrl(trip.detailPageUrl) : ''
+    infoUrl: trip ? toWebUrl(trip.detailPageUrl) : '',
+    // The card button: only when something is due and the Systempay secrets are set (see systempayConfig.js).
+    canPayByCard: false,
+    payUrl: ''
   };
+  if (owes && (await isCardReady())) {
+    view.canPayByCard = true;
+    view.payUrl = payPath(booking.reference, key);
+  }
   debugLog('balance', 'link accepted', { bookingId: booking._id, state });
   return view;
 }

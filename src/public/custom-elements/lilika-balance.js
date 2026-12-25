@@ -9,7 +9,7 @@ const TAG = 'lilika-balance';
 // The secret key and the reference are never logged. Set DEBUG to false to silence them.
 const DEBUG = true;
 // Tells which version of the code runs on the test site. Change it when the code changes.
-const BUILD = '2026-12-21 balance page';
+const BUILD = '2026-12-25 balance page + card button';
 const debug = (...args) => {
   if (DEBUG) {
     console.log('[debug balance element]', ...args);
@@ -36,6 +36,8 @@ function esc(value) {
 
 // Only a web address may become a link (the CMS is edited by people: never trust javascript: or data:).
 const safeHref = (url) => (typeof url === 'string' && /^https?:\/\/\S+$/i.test(url.trim()) ? url.trim() : '');
+// The card payment page of the same site: a path like /payer?ref=...&key=..., never another address.
+const safePath = (url) => (typeof url === 'string' && /^\/[A-Za-z0-9_-]+\?[A-Za-z0-9_=&%.-]+$/.test(url.trim()) ? url.trim() : '');
 const plural = (count, one, many) => `${count} ${count > 1 ? many : one}`;
 
 // Browsers ignore @font-face inside a shadow root, so the fonts are linked once in the page head.
@@ -87,6 +89,7 @@ h3 { font-family: 'Oswald', 'Arial Narrow', Arial, sans-serif; font-weight: 500;
 .notice.error { background: var(--danger-soft); border-color: var(--danger); color: var(--danger); font-weight: 600; }
 .btn { appearance: none; display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 10px 22px; border: 2px solid var(--orange); border-radius: 4px; background: var(--orange); color: #fff; font-weight: 700; text-decoration: none; cursor: pointer; margin-top: 14px; }
 .btn:hover { background: var(--orange-dark); border-color: var(--orange-dark); }
+.btn.card { margin-top: 6px; }
 .btn.secondary { background: #fff; color: var(--orange-dark); }
 .btn.secondary:hover { color: #fff; }
 .btn:focus-visible, .link:focus-visible { outline: 3px solid rgba(219, 116, 20, 0.45); outline-offset: 2px; }
@@ -418,9 +421,17 @@ class LilikaBalance extends HTMLElement {
 
     let body = '';
     if (owes) {
+      const cardPanel = data.canPayByCard && safePath(data.payUrl)
+        ? `<div class="panel">
+        <h3>Payer en ligne</h3>
+        <p>Réglez ${esc(data.toPayText)} dès maintenant par carte bancaire, en toute sécurité.</p>
+        <a class="btn card" href="${esc(safePath(data.payUrl))}">Payer ${esc(data.toPayText)} par carte</a>
+        <p class="hint">Nous vous écrivons dès que le paiement est enregistré.</p>
+      </div>`
+        : '';
       const document = data.document && safeHref(data.document.url) ? `<a class="btn secondary" href="${esc(safeHref(data.document.url))}" target="_blank" rel="noopener">${esc(data.document.label)}</a>` : '';
-      body = `<div class="panel">
-        <h3>Comment régler</h3>
+      body = `${cardPanel}<div class="panel">
+        <h3>${cardPanel ? 'Autre moyen de règlement' : 'Comment régler'}</h3>
         ${data.methodLabel ? `<p class="method">${esc(data.methodLabel)}</p>` : ''}
         <p class="instructions">${esc(data.instructions)}</p>
         ${document}

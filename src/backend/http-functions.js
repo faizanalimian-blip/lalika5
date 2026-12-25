@@ -1,56 +1,20 @@
-/*******************
- http-functions.js
-********************
+// Web addresses of this site that other services call (https://www.lilika.fr/_functions/<name>).
+// Today: the server notification (IPN) of Systempay, address /_functions/systempayIpn.
+// In the Systempay Back Office (Paramétrage > Règles de notifications > "URL de notification à la fin du paiement")
+// put https://www.lilika.fr/_functions/systempayIpn, once for TEST and once for PRODUCTION.
+// Each payment can also carry its own address: see SYSTEMPAY_IPN_URL in backend/systempayConfig.js.
+import { response } from 'wix-http-functions';
+import { parseForm, processIpn } from 'backend/systempay';
 
-'http-functions.js' is a reserved backend file that lets you expose APIs that respond to fetch 
-requests from external services.
-
-Use this file to create functions that expose the functionality of your site as a service. 
-This functionality can be accessed by writing code that calls this site's APIs as defined by the 
-functions you create here.
-
-To learn more about using HTTP functions, including the endpoints for accessing the APIs, see:
-https://wix.to/0lZ9qs8
-
-*********
- Example
-*********
-
-The following HTTP function example returns the product of 2 operands.
-
-To call this API, assuming this HTTP function is located in a premium site that is published 
-and has the domain "mysite.com", you would use this URL:
-
-https://mysite.com/_functions/multiply?leftOperand=3&rightOperand=4
-
-Note: To access the APIs for your site, use one of the endpoint structures documented here:
-https://wix.to/rZ5Dh89
-
-***/
-
-import { ok, badRequest } from 'wix-http-functions';
-
-export function get_multiply(request) {
-
-    const response = {
-        "headers": {
-            "Content-Type": "application/json"
-        }
-    }
-
-    try {
-        const leftOperand = parseInt(request.query["leftOperand"], 10);
-        const rightOperand = parseInt(request.query["rightOperand"], 10);
-
-        response.body = {
-            "product": leftOperand * rightOperand
-        }
-        return ok(response);
-
-    } catch (err) {
-        response.body = {
-            "error": err
-        }
-        return badRequest(response);
-    }
+/** POST /_functions/systempayIpn: Systempay tells the site that a payment is finished. */
+export async function post_systempayIpn(request) {
+  let fields = {};
+  try {
+    const text = await request.body.text();
+    fields = String(text).trim().startsWith('{') ? JSON.parse(text) : parseForm(text);
+  } catch (error) {
+    fields = {};
+  }
+  const { status, text } = await processIpn(fields);
+  return response({ status, headers: { 'Content-Type': 'text/plain; charset=utf-8' }, body: text });
 }

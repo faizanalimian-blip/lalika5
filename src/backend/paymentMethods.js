@@ -1,8 +1,12 @@
 // The offline payment methods, shared by the booking, the payment confirmation and the e-mails.
-// Online card payment is added last (Systempay), so for now every booking is an offline one.
+// Card payment (Systempay) is not a method a booking is created with: it is another way to pay an open booking,
+// offered on the payment page when the Systempay secrets are set (see systempayConfig.js).
 export const OFFLINE_METHODS = ['transfer', 'cheque', 'ancv', 'eusko', 'cash'];
 
+export const ONLINE_METHODS = ['card'];
+
 export const METHOD_LABELS = {
+  card: 'Carte bancaire',
   transfer: 'Virement',
   cheque: 'Chèque',
   ancv: 'Chèques-vacances ANCV',
@@ -12,6 +16,7 @@ export const METHOD_LABELS = {
 
 // How a method reads inside a sentence: "nous avons bien reçu votre règlement de 90 € par virement".
 export const METHOD_IN_SENTENCE = {
+  card: 'par carte bancaire',
   transfer: 'par virement',
   cheque: 'par chèque',
   ancv: 'par chèques-vacances ANCV',
