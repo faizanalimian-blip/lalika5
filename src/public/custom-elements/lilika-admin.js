@@ -284,6 +284,7 @@ const EN = {
   '← Retour aux inscriptions': '← Back to bookings',
   'Montants': 'Amounts',
   'Assurance': 'Insurance',
+  'Remise': 'Discount',
   'Total': 'Total',
   "À régler à l'inscription": 'Due at booking',
   'Déjà reçu': 'Already received',
@@ -2309,6 +2310,7 @@ class LilikaAdmin extends HTMLElement {
         <div class="grid2">
           <div class="box"><h4>${t('Montants')}</h4>
             ${this._kv(this._t('Séjour'), money(booking.tripTotal))}
+            ${this._kv(this._t('Remise'), booking.discountAmount > 0 ? `- ${money(booking.discountAmount)}` : '')}
             ${this._kv(booking.insuranceName || this._t('Assurance'), booking.insuranceAmount > 0 ? money(booking.insuranceAmount) : '')}
             ${this._kv(this._t('Total'), money(booking.total), 'total')}
             ${this._kv(this._t("À régler à l'inscription"), money(booking.dueNow))}

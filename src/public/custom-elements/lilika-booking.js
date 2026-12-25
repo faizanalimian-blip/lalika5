@@ -216,6 +216,8 @@ a.btn { text-decoration: none; }
 .sum-row.total { font-weight: 700; color: #000; }
 .sum-row.due { font-family: 'Oswald', sans-serif; font-size: 20px; color: var(--orange); }
 .sum-row.muted { color: var(--muted); }
+.sum-row.discount { color: #3F6B3C; font-weight: 600; }
+.sum-row.discount .amt { white-space: nowrap; }
 .amt { transition: opacity 0.15s; }
 .loading .amt { opacity: 0.4; }
 .perks { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 6px; font-size: 13px; color: var(--muted); }
@@ -693,6 +695,7 @@ class LilikaBooking extends HTMLElement {
       const d = quote.display;
       rows = `<div class="sum-rows${this._quoteLoading ? ' loading' : ''}">
         <div class="sum-row"><span>${esc(option.label)} × ${choice.participants}</span><span class="amt">${esc(d.tripTotal)}</span></div>
+        ${quote.discountAmount > 0 ? `<div class="sum-row discount"><span>${esc(quote.discountName || 'Remise')}</span><span class="amt">${esc(d.discountAmount)}</span></div>` : ''}
         ${insurance ? `<div class="sum-row"><span>${esc(insurance.name)}</span><span class="amt">${esc(d.insuranceAmount)}</span></div>` : ''}
         <div class="sum-row total"><span>Total</span><span class="amt">${esc(d.total)}</span></div>
         <div class="sum-row due"><span>À régler maintenant</span><span class="amt">${esc(d.dueNow)}</span></div>
@@ -831,7 +834,7 @@ class LilikaBooking extends HTMLElement {
     if (shape === 'choice') {
       const display = quote.display;
       box.querySelector('[data-mode-price="deposit"]').textContent = display.deposit;
-      box.querySelector('[data-mode-price="full"]').textContent = display.tripTotal;
+      box.querySelector('[data-mode-price="full"]').textContent = display.tripNet;
       box.querySelector('[data-mode-desc="deposit"]').textContent = `Solde de ${display.depositBalance} à régler avant le ${display.depositBalanceDate}.`;
     }
   }
@@ -1057,7 +1060,7 @@ class LilikaBooking extends HTMLElement {
   }
 
   async _submit() {
-    if (this._busy) {
+    if (this._busy || !this._quote || this._quoteLoading) {
       return;
     }
     const { trip } = this._config;
@@ -1077,7 +1080,8 @@ class LilikaBooking extends HTMLElement {
           insuranceId: choice.insuranceId || null,
           paymentMode: this._quote.paymentMode,
           paymentMethod: choice.method,
-          acceptedTerms: this._accepted
+          acceptedTerms: this._accepted,
+          expectedTotal: this._quote.total
         },
         BOOKING_TIMEOUT_MS
       );
@@ -1089,6 +1093,9 @@ class LilikaBooking extends HTMLElement {
       button.disabled = false;
       button.textContent = 'Réserver ma place';
       this._showStepError(this._errorText(error));
+      if (this._errorText(error).startsWith('Le prix vient de changer')) {
+        this._requestQuote();
+      }
     }
   }
 
@@ -1117,6 +1124,7 @@ class LilikaBooking extends HTMLElement {
           ${option ? `<div class="sum-row"><span>Formule</span><span>${esc(option.label)}</span></div>` : ''}
           <div class="sum-row"><span>Participants</span><span>${result.participantsCount}</span></div>
           ${insurance ? `<div class="sum-row"><span>${esc(insurance.name)}</span><span>${esc(d.insuranceAmount)}</span></div>` : ''}
+          ${d.discountAmount ? `<div class="sum-row discount"><span>Remise</span><span>${esc(d.discountAmount)}</span></div>` : ''}
           <div class="sum-row total"><span>Total</span><span>${esc(d.total)}</span></div>
           <div class="sum-row due"><span>À régler maintenant</span><span>${esc(d.dueNow)}</span></div>
           ${hasBalance ? `<div class="sum-row muted"><span>Solde restant</span><span>${esc(d.balanceDue)}</span></div>` : ''}</div></div>

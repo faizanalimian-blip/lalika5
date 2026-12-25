@@ -175,6 +175,7 @@ export const adminGetBooking = webMethod(Permissions.Anyone, traced('adminGetBoo
       insuranceAmountText: Number(booking.insuranceAmount) > 0 ? money(booking.insuranceAmount) : '',
       tripTotalText: money(booking.tripTotal),
       tripTotal: Number(booking.tripTotal) || 0,
+      discountAmount: Number(booking.discountAmount) || 0,
       insuranceAmount: Number(booking.insuranceAmount) || 0,
       cancelReason: booking.cancelReason || '',
       paymentModeLabel: booking.paymentMode === 'full' ? 'Paiement intégral' : 'Acompte puis solde',

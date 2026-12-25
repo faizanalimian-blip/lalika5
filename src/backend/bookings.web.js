@@ -23,6 +23,8 @@ const BOOKINGS = 'Bookings';
 const PARTICIPANTS = 'Participants';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+// The booking element recognises the first words and loads the new price.
+const PRICE_CHANGED = 'Le prix vient de changer. Vérifiez le nouveau montant, puis validez à nouveau.';
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function allowedMethods(settings) {
@@ -240,6 +242,11 @@ export const createBooking = webMethod(Permissions.Anyone, async (payload = {}) 
     methods
   });
 
+  // The customer agreed to the price on the screen: if it moved since (a discount that just ended), show it first.
+  if (typeof payload.expectedTotal === 'number' && Math.abs(payload.expectedTotal - quote.total) >= 0.01) {
+    throw new Error(PRICE_CHANGED);
+  }
+
   const reference = await generateReference(trip);
   const holdUntil = new Date(Date.now() + Number(settings.holdDays) * DAY_MS);
   const lead = people[0];
@@ -253,7 +260,7 @@ export const createBooking = webMethod(Permissions.Anyone, async (payload = {}) 
     insuranceName: insurance ? insurance.name : '',
     insuranceAmount: quote.insuranceAmount,
     tripTotal: quote.tripTotal,
-    discountAmount: 0,
+    discountAmount: quote.discountAmount,
     giftCardAmount: 0,
     total: quote.total,
     dueNow: quote.dueNow,

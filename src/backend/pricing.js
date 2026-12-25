@@ -1,4 +1,5 @@
 import wixData from 'wix-data';
+import { findDiscount, loadDiscountRules } from 'backend/discounts';
 import { addDays, dayNumber, formatLongDate, formatMoney, isFromToday } from 'backend/format';
 import { getPlacesLeft, withLivePlaces } from 'backend/places';
 import { getSettings } from 'backend/settings';
@@ -45,11 +46,12 @@ export async function loadActiveInsurances() {
 
 /** Loads the trip, option, insurance and settings for a booking and checks they can be booked. */
 export async function loadBookingContext({ tripId, optionId, insuranceId }) {
-  const [trip, option, insurance, settings] = await Promise.all([
+  const [trip, option, insurance, settings, discountRules] = await Promise.all([
     findItem(TRIPS, tripId),
     findItem(TRIP_OPTIONS, optionId),
     findItem(INSURANCES, insuranceId),
-    getSettings()
+    getSettings(),
+    loadDiscountRules()
   ]);
 
   if (!trip || !trip.published || !isFromToday(trip.startDate)) {
@@ -63,14 +65,16 @@ export async function loadBookingContext({ tripId, optionId, insuranceId }) {
   }
 
   const [liveTrip] = await withLivePlaces([trip]);
-  return { trip, option, insurance: insurance || null, settings, placesLeft: getPlacesLeft(liveTrip) };
+  return { trip, option, insurance: insurance || null, settings, discountRules, placesLeft: getPlacesLeft(liveTrip) };
 }
 
 /**
  * Price of a booking.
  *  - trip total = option price x participants
- *  - insurance = percent of the trip total, or a fixed amount per person, always paid in full now
- *  - deposit = the option's deposit amount per person if set, otherwise depositPercent of the total
+ *  - discount = the best automatic discount of the Wix dashboard (backend/discounts.js), on the trip only
+ *  - insurance = percent of the trip total before the discount, or a fixed amount per person, always paid in full now
+ *  - deposit = the option's deposit amount per person if set, otherwise depositPercent of the
+ *    discounted trip
  *  - booking on or after the balance due date means the whole trip is paid now
  */
 export function calculateQuote({
@@ -78,6 +82,7 @@ export function calculateQuote({
   insurance,
   trip,
   settings,
+  discountRules = [],
   placesLeft,
   participants,
   paymentMode,
@@ -106,6 +111,9 @@ export function calculateQuote({
 
   const tripTotal = round2(unitPrice * participants);
 
+  const discount = findDiscount(discountRules, { tripTotal, participants, now: today.getTime() });
+  const tripNet = round2(tripTotal - discount.amount);
+
   const insuranceAmount = insuranceCost(insurance, tripTotal, participants);
 
   const balanceDueDate = addDays(trip.startDate, -Number(settings.balanceDaysBefore));
@@ -115,18 +123,21 @@ export function calculateQuote({
   const depositPerPerson = Number(option.depositAmount) || 0;
   const deposit =
     depositPerPerson > 0
-      ? Math.min(tripTotal, round2(depositPerPerson * participants))
-      : round2((tripTotal * Number(settings.depositPercent)) / 100);
+      ? Math.min(tripNet, round2(depositPerPerson * participants))
+      : round2((tripNet * Number(settings.depositPercent)) / 100);
 
-  const tripPaidNow = mode === 'full' ? tripTotal : deposit;
-  const balanceDue = round2(tripTotal - tripPaidNow);
-  const total = round2(tripTotal + insuranceAmount);
+  const tripPaidNow = mode === 'full' ? tripNet : deposit;
+  const balanceDue = round2(tripNet - tripPaidNow);
+  const total = round2(tripNet + insuranceAmount);
   const dueNow = round2(tripPaidNow + insuranceAmount);
 
   return {
     participants,
     unitPrice,
     tripTotal,
+    discountAmount: discount.amount,
+    discountName: discount.name,
+    tripNet,
     insuranceAmount,
     total,
     paymentMode: mode,
@@ -137,6 +148,8 @@ export function calculateQuote({
     balanceDueDate: balanceDue > 0 ? balanceDueDate : null,
     display: {
       tripTotal: formatMoney(tripTotal),
+      discountAmount: discount.amount > 0 ? `- ${formatMoney(discount.amount)}` : '',
+      tripNet: formatMoney(tripNet),
       insuranceAmount: formatMoney(insuranceAmount),
       total: formatMoney(total),
       dueNow: formatMoney(dueNow),
@@ -144,7 +157,7 @@ export function calculateQuote({
       balanceDate: balanceDue > 0 ? formatLongDate(balanceDueDate) : '',
       // What the deposit choice would look like, shown next to the "full payment" choice.
       deposit: formatMoney(deposit),
-      depositBalance: formatMoney(round2(tripTotal - deposit)),
+      depositBalance: formatMoney(round2(tripNet - deposit)),
       depositBalanceDate: formatLongDate(balanceDueDate)
     }
   };
